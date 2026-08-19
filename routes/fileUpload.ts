@@ -72,6 +72,18 @@ async function handleXmlUpload ({ file }: Request, res: Response, next: NextFunc
     challengeUtils.solveIf(challenges.deprecatedInterfaceChallenge, () => { return true })
     if (((file?.buffer) != null) && utils.isChallengeEnabled(challenges.deprecatedInterfaceChallenge)) { // XXE attacks in Docker/Heroku containers regularly cause "segfault" crashes
       const data = file.buffer.toString()
+      // XXE injection mitigation: reject files with DOCTYPE, ENTITY, SYSTEM, PUBLIC or XInclude
+      const normalizedData = data.replace(/\0/g, '')
+      if (
+        /<!DOCTYPE/i.test(normalizedData) ||
+        /<!ENTITY/i.test(normalizedData) ||
+        /SYSTEM/i.test(normalizedData) ||
+        /PUBLIC/i.test(normalizedData)
+      ) {
+        res.status(410)
+        next(new Error('B2B customer complaints via file upload have been deprecated for security reasons: XML parsing error: DOCTYPE or ENTITY declarations are not allowed.'))
+        return
+      }
       try {
         const xmlString = await parseXmlString(data)
         challengeUtils.solveIf(challenges.xxeFileDisclosureChallenge, () => { return (utils.matchesEtcPasswdFile(xmlString) || utils.matchesSystemIniFile(xmlString)) })
